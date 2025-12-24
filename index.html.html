@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Christmas Tree (No-Fail Text Version)</title>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #050505; font-family: sans-serif; }
+        #root { width: 100%; height: 100%; }
+        
+        /* --- 核心修改：文字直接写在 HTML 层，不依赖 3D 加载 --- */
+        #title-overlay {
+            position: absolute;
+            top: 5%;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 50; /* 保证在最上层 */
+            text-align: center;
+            width: 100%;
+            pointer-events: none;
+        }
+
+        .main-title {
+            font-family: "Times New Roman", "Songti SC", serif; /* 优先使用衬线体 */
+            font-size: 4rem; /* 大字体 */
+            color: #F0E68C; /* 香槟金 */
+            letter-spacing: 8px; /* 宽间距，更优雅 */
+            text-transform: uppercase;
+            font-weight: lighter;
+            /* CSS 发光特效 */
+            text-shadow: 0 0 10px rgba(255, 215, 0, 0.5), 
+                         0 0 20px rgba(255, 215, 0, 0.3), 
+                         0 0 30px rgba(255, 215, 0, 0.1);
+            margin: 0;
+            padding: 0;
+        }
+
+        .sub-title {
+            font-family: sans-serif;
+            font-size: 0.8rem;
+            color: rgba(255, 255, 255, 0.4);
+            letter-spacing: 4px;
+            margin-top: 10px;
+            text-transform: uppercase;
+        }
+
+        /* 移动端适配 */
+        @media (max-width: 768px) {
+            .main-title { font-size: 2rem; }
+        }
+
+        /* 之前的 UI 样式 */
+        #ui-layer {
+            position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%);
+            z-index: 10; text-align: center; pointer-events: none;
+        }
+        
+        button {
+            pointer-events: auto; background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 215, 0, 0.4);
+            color: #FFD700; padding: 10px 20px; font-size: 14px; cursor: pointer; backdrop-filter: blur(4px);
+            border-radius: 4px; transition: all 0.5s; letter-spacing: 2px; text-transform: uppercase;
+            font-weight: bold;
+        }
+        button:hover { background: rgba(255, 215, 0, 0.2); box-shadow: 0 0 20px rgba(255, 215, 0, 0.3); letter-spacing: 4px; }
+
+        #camera-container {
+            position: absolute; top: 20px; right: 20px; width: 120px; height: 90px;
+            background: #000; border: 1px solid #333; z-index: 20; overflow: hidden;
+            opacity: 0.5; transition: opacity 0.3s;
+        }
+        #camera-container:hover { opacity: 1; }
+        #input_video { transform: scaleX(-1); width: 100%; height: 100%; object-fit: cover; }
+        #output_canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+        
+        #loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: #CBA135; font-size: 14px; text-align: center; pointer-events: none; z-index: 100;
+            letter-spacing: 2px; text-transform: uppercase; opacity: 0.8; line-height: 1.6;
+        }
+    </style>
+
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "react": "https://esm.sh/react@18.2.0",
+                "react/jsx-runtime": "https://esm.sh/react@18.2.0/jsx-runtime",
+                "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+                "three": "https://esm.sh/three@0.160.0",
+                "@react-three/fiber": "https://esm.sh/@react-three/fiber@8.15.12?external=react,react-dom,three",
+                "@react-three/drei": "https://esm.sh/@react-three/drei@9.99.0?external=react,react-dom,three,@react-three/fiber",
+                "@react-three/postprocessing": "https://esm.sh/@react-three/postprocessing@2.16.2?external=react,react-dom,three,@react-three/fiber",
+                "postprocessing": "https://esm.sh/postprocessing@6.35.2?external=three",
+                "uuid": "https://esm.sh/uuid@9.0.1",
+                "troika-three-text": "https://esm.sh/troika-three-text@0.47.1?external=three"
+            }
+        }
+    </script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+    <div id="loading">正在加载节日氛围...<br>请稍候</div>
+    
+    <div id="title-overlay">
+        <h1 class="main-title">Merry Christmas qxy</h1>
+        <div class="sub-title">Make a wish & open your hand</div>
+    </div>
+
+    <div id="camera-container">
+        <video id="input_video" autoplay playsinline muted></video>
+        <canvas id="output_canvas"></canvas>
+    </div>
+
+    <div id="ui-layer">
+        <button id="toggle-btn">点击开启交互</button>
+    </div>
+
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module" data-presets="react">
+        import React, { useState, useMemo, useRef, useEffect, Suspense } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import * as THREE from 'three';
+        import { Canvas, useFrame } from '@react-three/fiber';
+        import { Environment, OrbitControls, Float } from '@react-three/drei'; // 移除了 Text 组件引用
+        import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
+
+        const loadingEl = document.getElementById('loading');
+        if(loadingEl) loadingEl.innerText = "资源加载完毕，正在渲染...";
+        setTimeout(() => { if(loadingEl) loadingEl.style.display = 'none'; }, 2000);
+
+        // --- 全局状态 ---
+        const state = {
+            exploded: false,
+            listeners: new Set(),
+            setExploded(val) {
+                this.exploded = val;
+                this.listeners.forEach(cb => cb(val));
+                const btn = document.getElementById('toggle-btn');
+                if(btn) btn.innerText = val ? "检测到: 张开手掌 (OPEN)" : "检测到: 握拳 (FIST)";
+            },
+            subscribe(cb) {
+                this.listeners.add(cb);
+                return () => this.listeners.delete(cb);
+            }
+        };
+
+        document.getElementById('toggle-btn').addEventListener('click', () => {
+            state.setExploded(!state.exploded);
+        });
+
+        // --- 1. 粒子生成算法 ---
+        const COUNT = 3000;
+        function generateTreeData() {
+            const data = { leaves: [], ornaments: [], lights: [] };
+            const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+            for (let i = 0; i < COUNT; i++) {
+                const t = i / COUNT;
+                const height = 22; 
+                const y = t * height - (height / 2) - 3; // 稍微下移一点，给标题留空间
+                const maxBaseR = 6.5;
+                const baseR = maxBaseR * (1 - t); 
+                const theta = i * goldenAngle * 137.5; 
+                const layerWave = Math.sin(t * 35.0) * 0.4 * (1 - t);
+                const rand = Math.random();
+                const explosionSpread = 60;
+                const randomPos = new THREE.Vector3((Math.random()-0.5)*explosionSpread, (Math.random()-0.5)*explosionSpread, (Math.random()-0.5)*explosionSpread);
+                if (rand < 0.75) {
+                    const radiusOffset = Math.random() * 0.5;
+                    const scale = 0.15 + Math.random() * 0.2;
+                    const r = Math.max(0, baseR + layerWave + radiusOffset);
+                    data.leaves.push({ pos: new THREE.Vector3(r * Math.cos(theta), y, r * Math.sin(theta)), randPos: randomPos, scale: new THREE.Vector3(scale, scale, scale), color: new THREE.Color().setHSL(0.1 + Math.random()*0.1, 0.8, 0.05 + Math.random()*0.1) });
+                } else if (rand < 0.90) {
+                    const radiusOffset = 0.6 + Math.random() * 0.4;
+                    const scale = 0.3 + Math.random() * 0.4;
+                    const r = Math.max(0, baseR + layerWave + radiusOffset);
+                    data.ornaments.push({ pos: new THREE.Vector3(r * Math.cos(theta), y, r * Math.sin(theta)), randPos: randomPos, scale: new THREE.Vector3(scale, scale, scale), color: new THREE.Color("#FFD700") });
+                } else {
+                    const radiusOffset = 0.4 + Math.random() * 0.3;
+                    const scale = 0.2;
+                    const r = Math.max(0, baseR + layerWave + radiusOffset);
+                    data.lights.push({ pos: new THREE.Vector3(r * Math.cos(theta), y, r * Math.sin(theta)), randPos: randomPos, scale: new THREE.Vector3(scale, scale, scale), color: new THREE.Color("#FFFDD0") });
+                }
+            }
+            return data;
+        }
+
+        // --- 2. 粒子渲染组件 ---
+        function useParticleAnimation(meshRef, data, isExploded) {
+            const dummy = useMemo(() => new THREE.Object3D(), []);
+            useFrame((state, delta) => {
+                if (!meshRef.current) return;
+                const speed = isExploded ? 2.0 : 3.0;
+                const lerpFactor = THREE.MathUtils.clamp(delta * speed, 0, 1);
+                for (let i = 0; i < data.length; i++) {
+                    const particle = data[i];
+                    meshRef.current.getMatrixAt(i, dummy.matrix);
+                    dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
+                    const target = isExploded ? particle.randPos : particle.pos;
+                    dummy.position.lerp(target, lerpFactor);
+                    dummy.rotation.x += delta * 0.2;
+                    dummy.rotation.y += delta * 0.2;
+                    dummy.scale.copy(particle.scale);
+                    dummy.updateMatrix();
+                    meshRef.current.setMatrixAt(i, dummy.matrix);
+                }
+                meshRef.current.instanceMatrix.needsUpdate = true;
+            });
+        }
+        const ParticleLayer = ({ data, exploded, geometry, material }) => {
+            const meshRef = useRef();
+            useEffect(() => {
+                const dummy = new THREE.Object3D();
+                for(let i=0; i<data.length; i++){
+                    dummy.position.copy(data[i].pos);
+                    dummy.scale.copy(data[i].scale);
+                    dummy.updateMatrix();
+                    meshRef.current.setMatrixAt(i, dummy.matrix);
+                    meshRef.current.setColorAt(i, data[i].color);
+                }
+                meshRef.current.instanceMatrix.needsUpdate = true;
+                meshRef.current.instanceColor.needsUpdate = true;
+            }, [data]);
+            useParticleAnimation(meshRef, data, exploded);
+            return <instancedMesh ref={meshRef} args={[geometry, material, data.length]} />;
+        };
+        const Materials = {
+            leaf: new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.8, flatShading: true }),
+            ornament: new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 1.0, envMapIntensity: 2.0 }),
+            light: new THREE.MeshStandardMaterial({ emissive: "#FFF8E7", emissiveIntensity: 10, toneMapped: false })
+        };
+        const Geometries = {
+            leaf: new THREE.TetrahedronGeometry(1, 0),
+            ornament: new THREE.SphereGeometry(1, 16, 16),
+            light: new THREE.BoxGeometry(1, 1, 1)
+        };
+
+        // --- 4. 树顶星 ---
+        const StarTopper = () => {
+            return (
+                <Float speed={2} rotationIntensity={0.5} floatIntensity={0.5}>
+                    <mesh position={[0, 9, 0]}>
+                        <octahedronGeometry args={[0.8, 0]} />
+                        <meshStandardMaterial color="#FFF" emissive="#FFF" emissiveIntensity={20} toneMapped={false} />
+                    </mesh>
+                </Float>
+            );
+        }
+
+        // --- 5. 场景 (移除了 TitleText 组件，改用 HTML) ---
+        const Scene = () => {
+            const [exploded, setExp] = useState(false);
+            useEffect(() => state.subscribe(setExp), []);
+            const particleData = useMemo(() => generateTreeData(), []);
+
+            return (
+                <>
+                    <OrbitControls makeDefault target={[0, 1, 0]} autoRotate autoRotateSpeed={0.3} enableZoom={false} />
+                    <color attach="background" args={['#020202']} />
+                    <Environment preset="city" />
+                    <ambientLight intensity={0.1} />
+                    <spotLight position={[10, 20, 10]} intensity={2} color="#FFD700" penumbra={1} />
+                    
+                    <group rotation={[0, 0, 0]}>
+                        <ParticleLayer data={particleData.leaves} exploded={exploded} geometry={Geometries.leaf} material={Materials.leaf} />
+                        <ParticleLayer data={particleData.ornaments} exploded={exploded} geometry={Geometries.ornament} material={Materials.ornament} />
+                        <ParticleLayer data={particleData.lights} exploded={exploded} geometry={Geometries.light} material={Materials.light} />
+                        <StarTopper />
+                    </group>
+
+                    <EffectComposer disableNormalPass>
+                        <Bloom luminanceThreshold={1.5} mipmapBlur intensity={1.2} radius={0.6} />
+                        <Vignette eskil={false} offset={0.1} darkness={0.6} />
+                    </EffectComposer>
+                </>
+            );
+        };
+
+        const HandController = () => {
+            useEffect(() => {
+                const videoElement = document.getElementById('input_video');
+                const canvasElement = document.getElementById('output_canvas');
+                const canvasCtx = canvasElement.getContext('2d');
+
+                function onResults(results) {
+                    canvasCtx.save();
+                    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+                    canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+                    
+                    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                        for (const landmarks of results.multiHandLandmarks) {
+                            const wrist = landmarks[0];
+                            const tip = landmarks[12]; 
+                            const pip = landmarks[10]; 
+                            const distTip = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+                            const distPip = Math.hypot(pip.x - wrist.x, pip.y - wrist.y);
+                            
+                            drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#FFD700', lineWidth: 2});
+                            
+                            if (distTip < distPip) { 
+                                if (state.exploded) state.setExploded(false);
+                            } else { 
+                                if (!state.exploded) state.setExploded(true);
+                            }
+                        }
+                    }
+                    canvasCtx.restore();
+                }
+
+                try {
+                    const hands = new window.Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+                    hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+                    hands.onResults(onResults);
+
+                    const camera = new window.Camera(videoElement, {
+                        onFrame: async () => { await hands.send({image: videoElement}); },
+                        width: 160, height: 120
+                    });
+                    camera.start();
+                } catch(e) { console.error(e); }
+            }, []);
+            return null;
+        };
+
+        const App = () => (
+            <Canvas camera={{ position: [0, 2, 40], fov: 35 }} gl={{ antialias: false, toneMapping: THREE.ReinhardToneMapping, toneMappingExposure: 1.5 }}>
+                <Scene />
+                <HandController />
+            </Canvas>
+        );
+
+        createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
